@@ -812,7 +812,29 @@ func (b *Bot) SpamSuspected(ctx context.Context, userID int64, conf float64, rea
 
 // onReaction: an operator's reaction under the user's last message in a topic counts as an answer.
 func (b *Bot) onReaction(ctx context.Context, r *telegram.MessageReactionUpdated) {
-	if r.User == nil || r.User.IsBot || len(r.NewReaction) == 0 || r.Chat.ID != b.helpdesk.GroupID() {
+	if r.User == nil || r.User.IsBot || r.Chat.ID != b.helpdesk.GroupID() {
+		return
+	}
+	// repeat the emoji under the same message in the user's chat; removing it removes it there too
+	if uid, mid, ok := b.helpdesk.ReactionTarget(ctx, r.Chat.ID, r.MessageID, r.User.ID); ok {
+		var emoji []map[string]string
+		for _, raw := range r.NewReaction {
+			var e struct{ Type, Emoji string }
+			if json.Unmarshal(raw, &e) == nil && e.Type == "emoji" {
+				emoji = append(emoji, map[string]string{"type": "emoji", "emoji": e.Emoji})
+			}
+		}
+		// bots may set a single reaction
+		if len(emoji) > 1 {
+			emoji = emoji[:1]
+		}
+		if len(r.NewReaction) == 0 || len(emoji) > 0 {
+			if err := b.api.SetMessageReaction(ctx, uid, mid, emoji); err != nil {
+				b.log.Debug("mirror reaction to user", "user_id", uid, "err", err)
+			}
+		}
+	}
+	if len(r.NewReaction) == 0 {
 		return
 	}
 	if err := b.helpdesk.OnOperatorReaction(ctx, r.Chat.ID, r.MessageID, r.User.ID); err != nil {

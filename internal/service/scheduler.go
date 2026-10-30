@@ -89,6 +89,7 @@ func (s *Scheduler) tick(ctx context.Context) {
 	s.cleanup(ctx)
 	for _, h := range s.helpdesks.All() {
 		h.CheckReminders(ctx)
+		s.closeIdleTickets(ctx, h)
 	}
 	if s.backups != nil {
 		s.backups.RunIfDue(ctx)
@@ -239,5 +240,29 @@ func (s *Scheduler) cleanup(ctx context.Context) {
 	_ = s.settings.SetMeta(ctx, "last_cleanup", today)
 	if n > 0 {
 		s.log.Info("old messages removed", "count", n)
+	}
+}
+
+// idleTicketClose: a "new" ticket whose user got an answer and stayed silent this long is done.
+// ponytail: fixed 24h, make it a setting if operators ask; "in progress"/"snoozed" tickets are never auto-closed.
+const idleTicketClose = 24 * time.Hour
+
+func (s *Scheduler) closeIdleTickets(ctx context.Context, h *HelpdeskService) {
+	open, _, err := s.tasks.tasks.List(ctx, domain.TaskFilter{
+		ConnectionID: domain.HelpdeskConnectionFor(h.BotDBID()), Statuses: []domain.TaskStatus{domain.StatusNew}, Limit: 200,
+	})
+	if err != nil {
+		s.log.Error("idle tickets", "err", err)
+		return
+	}
+	cutoff := time.Now().Add(-idleTicketClose)
+	for _, t := range open {
+		if t.UpdatedAt.Before(cutoff) && h.QuietSince(ctx, t.ChatID, cutoff) {
+			if _, err := s.tasks.SetStatus(ctx, t.ID, domain.StatusDone); err != nil {
+				s.log.Warn("close idle ticket", "task_id", t.ID, "err", err)
+				continue
+			}
+			s.log.Info("ticket closed: user silent for a day after the answer", "task_id", t.ID)
+		}
 	}
 }

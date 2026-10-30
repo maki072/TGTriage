@@ -290,6 +290,14 @@ func (c *Client) ReopenForumTopic(ctx context.Context, chatID int64, threadID in
 	return c.call(ctx, c.http, "reopenForumTopic", map[string]any{"chat_id": chatID, "message_thread_id": threadID}, nil)
 }
 
+// SetMessageReaction replaces the bot's reaction under a message; an empty list removes it.
+func (c *Client) SetMessageReaction(ctx context.Context, chatID int64, messageID int, emoji []map[string]string) error {
+	if emoji == nil {
+		emoji = []map[string]string{}
+	}
+	return c.call(ctx, c.http, "setMessageReaction", map[string]any{"chat_id": chatID, "message_id": messageID, "reaction": emoji}, nil)
+}
+
 // CopyMessage copies a message without a link to the original (the author stays hidden).
 func (c *Client) CopyMessage(ctx context.Context, p CopyMessageParams) (int, error) {
 	var out struct {

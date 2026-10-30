@@ -1102,6 +1102,12 @@ func (s *HelpdeskService) DeleteCard(ctx context.Context, c domain.HelpdeskCard)
 
 // ---------- reminders ----------
 
+// QuietSince reports whether the user waits for no answer and has written nothing since t.
+func (s *HelpdeskService) QuietSince(ctx context.Context, userID int64, t time.Time) bool {
+	u, err := s.repo.GetUser(ctx, s.botDBID, userID)
+	return err == nil && u.AwaitingSince == nil && (u.LastMessageAt == nil || u.LastMessageAt.Before(t))
+}
+
 // CheckReminders nudges operators in topics of users who wait for an answer too long.
 func (s *HelpdeskService) CheckReminders(ctx context.Context) {
 	h := s.cfg.Get()
@@ -1290,6 +1296,19 @@ func (s *HelpdeskService) OnOperatorReaction(ctx context.Context, groupID int64,
 		return nil
 	}
 	return s.ClearAwaiting(ctx, m.UserID)
+}
+
+// ReactionTarget maps a message in the helpdesk group to the matching message in the user's private
+// chat, so an operator's reaction can be repeated there. ok is false for notes, cards and non-operators.
+func (s *HelpdeskService) ReactionTarget(ctx context.Context, groupID int64, messageID int, operatorID int64) (userID int64, userMsgID int, ok bool) {
+	if s.GroupID() != groupID || !s.IsOperator(ctx, operatorID) {
+		return 0, 0, false
+	}
+	m, err := s.repo.MessageByGroupMsg(ctx, s.botDBID, groupID, messageID)
+	if err != nil || m.UserMsgID == 0 {
+		return 0, 0, false
+	}
+	return m.UserID, m.UserMsgID, true
 }
 
 // TopicUser returns the user whose topic of the helpdesk group it is (domain.ErrNotFound for any other topic).
