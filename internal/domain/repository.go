@@ -20,10 +20,10 @@ type MessageRepository interface {
 	Pending(ctx context.Context) ([]Message, error)
 	MarkAnalyzed(ctx context.Context, ids []int64, analysisID int64) error
 	DeleteOlderThan(ctx context.Context, before time.Time) (int64, error)
-	// OwnerReplies returns the owner's own substantial replies, newest first (style learning).
-	OwnerReplies(ctx context.Context, q ReplyQuery) ([]Message, error)
-	// TopReplyChats returns the chats with at least minReplies of the owner's replies, busiest first.
-	TopReplyChats(ctx context.Context, minReplies, limit int) ([]ReplyChat, error)
+	// After returns up to limit messages of a chat with row id above afterID, oldest first.
+	After(ctx context.Context, connectionID string, chatID, afterID int64, limit int) ([]Message, error)
+	// Chats lists every chat that has messages, the one with the oldest messages first.
+	Chats(ctx context.Context) ([]ChatActivity, error)
 }
 
 // TaskRepository stores tasks.
@@ -36,7 +36,8 @@ type TaskRepository interface {
 	// DueRemind returns open tasks whose custom reminder (RemindAt) has come.
 	DueRemind(ctx context.Context, now time.Time) ([]Task, error)
 	// DuePersonalNudge returns open personal-chat tasks due for a repeated reminder: tasks whose
-	// last reminder (or creation, if never reminded) is at or before cutoff.
+	// last reminder (or creation, if never reminded) is at or before cutoff. Tasks with a pending
+	// RemindAt are left out: the owner is reminded at that moment instead.
 	DuePersonalNudge(ctx context.Context, cutoff time.Time) ([]Task, error)
 	// connID, when non-empty, additionally narrows to one exact connection_id (a specific bot's
 	// helpdesk, via HelpdeskConnectionFor) — used to keep one organization's stats from leaking

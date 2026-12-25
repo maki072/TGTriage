@@ -443,11 +443,9 @@ func (b *Bot) ticketCardText(t *domain.Task, u *domain.HelpdeskUser, withTopicLi
 	if t.Description != "" {
 		fmt.Fprintf(&sb, "\n%s\n", esc(trunc(t.Description, 1000)))
 	}
+	sb.WriteString(b.casesBlock(t))
 	if t.SourceText != "" {
 		fmt.Fprintf(&sb, "\n<blockquote expandable>%s</blockquote>\n", esc(trunc(t.SourceText, 1200)))
-	}
-	if t.DraftReply != "" && t.ReplySentAt == nil {
-		fmt.Fprintf(&sb, "\n<b>Черновик ответа:</b>\n<i>%s</i>\n", esc(trunc(t.DraftReply, 600)))
 	}
 	if t.ReplySentAt != nil {
 		fmt.Fprintf(&sb, "\nОтвет отправлен %s\n", b.fmtShort(*t.ReplySentAt))
@@ -459,9 +457,6 @@ func (b *Bot) ticketKeyboard(t *domain.Task, u *domain.HelpdeskUser, withTopicLi
 	d := func(action string) string { return fmt.Sprintf("hc:%s:%d", action, t.ID) }
 	var rows [][]button
 	if t.Status.IsOpen() {
-		if t.DraftReply != "" && t.ReplySentAt == nil && t.HasChat() {
-			rows = append(rows, row(cb("Отправить черновик", d("draft"))))
-		}
 		var r2 []button
 		if t.Status != domain.StatusInProgress {
 			r2 = append(r2, cb("В работу", d("work")))
@@ -623,9 +618,6 @@ func (b *Bot) ticketAction(ctx context.Context, t *domain.Task, action string) (
 		}
 		_, err = b.helpdesk.SetBanned(ctx, t.ChatID, true)
 		return "Автор забанен как спам", err
-	case action == "draft":
-		_, err = b.tasks.SendDraft(ctx, t.ID)
-		return "Черновик отправлен пользователю", err
 	case action == "work":
 		_, err = b.tasks.SetStatus(ctx, t.ID, domain.StatusInProgress)
 		return "Взято в работу", err

@@ -38,13 +38,14 @@ func (p *fakeProvider) Complete(_ context.Context, req ai.Request) (*ai.Response
 type chanNotifier struct{ created chan *domain.Task }
 
 func (n chanNotifier) TaskCreated(_ context.Context, t *domain.Task)                { n.created <- t }
+func (chanNotifier) TaskResolved(context.Context, *domain.Task)                     {}
 func (chanNotifier) TaskUpdated(context.Context, *domain.Task)                      {}
 func (chanNotifier) AnalysisFailed(context.Context, *domain.AnalysisRecord, string) {}
 func (chanNotifier) ForwardFailed(context.Context, *domain.AnalysisRecord)          {}
 
 const forwardTaskJSON = `{"message_type":"task","analysis":"","is_task":true,
 	"confidence":0.9,"update_task_id":0,"title":"Отправить отчёт Ивану","description":"","priority":"high",
-	"category":"task","deadline":"","reply_strategy":"none","draft_reply":""}`
+	"category":"task","deadline":""}`
 
 func newForwardTestService(t *testing.T, env map[string]string, providers ...ai.Provider) (*TriageService, *SettingsService, *sqlite.Store, chanNotifier) {
 	t.Helper()
@@ -60,7 +61,7 @@ func newForwardTestService(t *testing.T, env map[string]string, providers ...ai.
 		registry.Register(p)
 	}
 	n := chanNotifier{created: make(chan *domain.Task, 4)}
-	s := NewTriageService(store.Messages, store.Tasks, store.Analyses,
+	s := NewTriageService(store.Messages, store.Tasks, store.Analyses, store.Cases,
 		NewConnectionService(store.Connections, 1), settings, nil, registry, n, slog.New(slog.DiscardHandler))
 	return s, settings, store, n
 }
@@ -99,7 +100,7 @@ func TestForwardedBatchBecomesOneTask(t *testing.T) {
 	if task.HasChat() || task.SenderID != 7 || task.SenderUsername != "ivan" {
 		t.Errorf("task should have no chat and be attributed to the non-owner author: %+v", task)
 	}
-	if task.Title != "Отправить отчёт Ивану" || task.Priority != domain.PriorityHigh || task.DraftReply != "" {
+	if task.Title != "Отправить отчёт Ивану" || task.Priority != domain.PriorityHigh {
 		t.Errorf("analysis not applied: %+v", task)
 	}
 	if task.SourceText != "Я: Напомни себе\nИван: Скинь отчёт" {
@@ -138,7 +139,7 @@ func TestChainFallsBackToNextKey(t *testing.T) {
 
 const helpdeskTicketJSON = `{"message_type":"bug","analysis":"","is_task":true,
 	"confidence":0.8,"update_task_id":0,"title":"Не проходит оплата картой","description":"Ошибка при оплате","priority":"high",
-	"category":"bug","deadline":"","reply_strategy":"clarify","draft_reply":"Уточните, пожалуйста, номер заказа."}`
+	"category":"bug","deadline":""}`
 
 func TestHelpdeskTicketUsesSupportPrompt(t *testing.T) {
 	p := &fakeProvider{reqs: make(chan ai.Request, 4), resp: helpdeskTicketJSON}
@@ -157,7 +158,7 @@ func TestHelpdeskTicketUsesSupportPrompt(t *testing.T) {
 		!strings.Contains(req.User, "SUPPORT: Какая ошибка?") || !strings.Contains(req.User, "Анна (@anna): Не проходит оплата") {
 		t.Errorf("support prompt expected:\n%s\n%s", req.System, req.User)
 	}
-	if !task.IsHelpdesk() || task.ChatID != 42 || task.DraftReply == "" || len(task.SourceMessageIDs) != 1 || task.SourceMessageIDs[0] != 7 {
+	if !task.IsHelpdesk() || task.ChatID != 42 || len(task.SourceMessageIDs) != 1 || task.SourceMessageIDs[0] != 7 {
 		t.Errorf("ticket fields: %+v", task)
 	}
 }

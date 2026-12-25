@@ -157,7 +157,6 @@ const STATUS = {
   done: { label: 'Завершена', tone: 'success', icon: 'check-circle' },
   false_positive: { label: 'Не задача', tone: 'neutral', icon: 'ban' },
 };
-const STRATEGY_LABEL = { confirm: 'подтверждение', clarify: 'уточняющий вопрос', decline: 'отказ', none: 'ответ' };
 
 /* ---------------------------------------------------------------------- */
 /* HTML builders for design-system components                             */

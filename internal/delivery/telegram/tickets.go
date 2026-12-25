@@ -201,9 +201,6 @@ func (b *Bot) ticketsTicketView(ctx context.Context, id int64, key string, page 
 	}
 	var rows [][]button
 	if t.Status.IsOpen() {
-		if t.DraftReply != "" && t.ReplySentAt == nil && t.HasChat() {
-			rows = append(rows, row(cb("Отправить черновик", act("draft"))))
-		}
 		r := row(cb("Закрыть", act("done")))
 		if t.Status != domain.StatusInProgress {
 			r = row(cb("В работу", act("work")), r[0])

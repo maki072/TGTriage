@@ -86,19 +86,6 @@ func categoryLabel(c domain.Category) string {
 	}
 }
 
-func strategyLabel(s string) string {
-	switch s {
-	case "confirm":
-		return "подтверждение"
-	case "clarify":
-		return "уточняющий вопрос"
-	case "decline":
-		return "отказ"
-	default:
-		return "ответ"
-	}
-}
-
 func providerTitle(p string) string {
 	switch p {
 	case domain.ProviderClaude:

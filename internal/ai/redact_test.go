@@ -64,14 +64,25 @@ func TestRedactIdempotent(t *testing.T) {
 }
 
 func TestRedactMessageBareSecret(t *testing.T) {
-	for _, s := range []string{"Qwerty123", "  Zx9!kLm2  ", "p@ssw0rd!"} {
+	for _, s := range []string{"Qwerty123", "  Zx9!kLm2  ", "p@ssw0rd!", "ab7cd9", "qwerty123", "422 835 965", "1649454236"} {
 		if got := RedactMessage(s); got != Mask {
 			t.Errorf("RedactMessage(%q) = %q, want mask", s, got)
 		}
 	}
-	for _, s := range []string{"Привет", "спасибо", "Здравствуйте", "https://example.com/Abc123", "Hello!", "ok ok"} {
+	for _, s := range []string{"Привет", "спасибо", "Здравствуйте", "https://example.com/Abc123", "Hello!", "ok ok", "12500", "8,30?", "10.180.94.1", "отчёт2026"} {
 		if got := RedactMessage(s); got != s {
 			t.Errorf("RedactMessage(%q) = %q, want unchanged", s, got)
+		}
+	}
+}
+
+func TestRedactMessageSecretOnItsOwnLineOrQuoted(t *testing.T) {
+	for in, want := range map[string]string{
+		"422835965\nab7cd9": "[скрыто]\n[скрыто]",
+		"(в ответ на: «ab7cd9») не подходит": "(в ответ на: «[скрыто]») не подходит",
+	} {
+		if got := RedactMessage(in); got != want {
+			t.Errorf("RedactMessage(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

@@ -16,7 +16,7 @@ import (
 //   m                      main menu
 //   tl:<status>:<prio>:<p> task list
 //   tv:<id>                task card
-//   ta:<action>:<id>       task action: draft|reply|work|done|fp|reopen|snz
+//   ta:<action>:<id>       task action: reply|work|done|fp|reopen|snz
 //   ts:<id>:<opt>          snooze: minutes|tm (tomorrow 09:00)|c (custom)
 //   tc:<id>:<y|n>          confirm close-with-message: y sends DoneMessage, n closes silently
 //   st, sm:<prov>, smp:<prov>:<i>, smc:<prov>, sd:<sec|c>, ss:<sens>,
@@ -242,13 +242,6 @@ func (b *Bot) taskAction(ctx context.Context, ref *msgRef, action string, id int
 		return b.renderTask(ctx, ref, t, "", nil)
 	}
 	switch action {
-	case "draft":
-		t, err := b.tasks.SendDraft(ctx, id)
-		if err != nil {
-			return err
-		}
-		answer("Черновик отправлен собеседнику", false)
-		return b.renderTask(ctx, ref, t, "", nil)
 	case "reply":
 		t, err := b.tasks.Get(ctx, id)
 		if err != nil {

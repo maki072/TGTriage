@@ -20,7 +20,7 @@ func newTaskServiceFixture(t *testing.T) (*TaskService, *sqlite.Store) {
 	t.Cleanup(func() { _ = store.Close() })
 	settings := newTestSettings(t, newMemSettingsRepo(), nil)
 	conns := NewConnectionService(store.Connections, 1)
-	svc := NewTaskService(store.Tasks, store.Messages, store.Analyses, conns, settings, nil, slog.New(slog.DiscardHandler))
+	svc := NewTaskService(store.Tasks, store.Messages, store.Analyses, store.Cases, conns, settings, nil, slog.New(slog.DiscardHandler))
 	return svc, store
 }
 

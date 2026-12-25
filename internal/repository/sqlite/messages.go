@@ -163,49 +163,28 @@ func (r *MessageRepo) query(ctx context.Context, q string, args ...any) ([]domai
 	return out, rows.Err()
 }
 
-// ownerReplyFilter keeps what the owner typed himself: no bot-sent replies, no helpdesk operators,
-// and no one-word or huge messages that say little about style.
-const ownerReplyFilter = `outgoing = 1 AND via_bot = 0 AND deleted = 0 AND connection_id NOT LIKE 'helpdesk%'
-	AND length(text) BETWEEN 4 AND 600`
-
-func (r *MessageRepo) OwnerReplies(ctx context.Context, q domain.ReplyQuery) ([]domain.Message, error) {
-	if q.Limit <= 0 {
-		return nil, nil
-	}
-	where, args := ownerReplyFilter, []any{}
-	if q.ConnectionID != "" {
-		where += ` AND connection_id = ?`
-		args = append(args, q.ConnectionID)
-	}
-	if q.ChatID != 0 {
-		where += ` AND chat_id = ?`
-		args = append(args, q.ChatID)
-	}
-	if q.ExceptChatID != 0 {
-		where += ` AND chat_id <> ?`
-		args = append(args, q.ExceptChatID)
-	}
-	if q.BeforeID > 0 {
-		where += ` AND id < ?`
-		args = append(args, q.BeforeID)
-	}
-	args = append(args, q.Limit)
-	return r.query(ctx, `SELECT `+messageColumns+` FROM messages WHERE `+where+` ORDER BY id DESC LIMIT ?`, args...)
+func (r *MessageRepo) After(ctx context.Context, connectionID string, chatID, afterID int64, limit int) ([]domain.Message, error) {
+	return r.query(ctx, `SELECT `+messageColumns+` FROM messages
+		WHERE connection_id = ? AND chat_id = ? AND id > ? AND deleted = 0 ORDER BY id LIMIT ?`, connectionID, chatID, afterID, limit)
 }
 
-func (r *MessageRepo) TopReplyChats(ctx context.Context, minReplies, limit int) ([]domain.ReplyChat, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT connection_id, chat_id, COUNT(*) AS n FROM messages
-		WHERE `+ownerReplyFilter+` GROUP BY connection_id, chat_id HAVING n >= ? ORDER BY n DESC LIMIT ?`, minReplies, limit)
+func (r *MessageRepo) Chats(ctx context.Context) ([]domain.ChatActivity, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT connection_id, chat_id, MAX(id), MAX(sent_at) FROM messages
+		WHERE deleted = 0 GROUP BY connection_id, chat_id ORDER BY MIN(id)`)
 	if err != nil {
-		return nil, fmt.Errorf("query reply chats: %w", err)
+		return nil, fmt.Errorf("query chats: %w", err)
 	}
 	defer rows.Close()
-	var out []domain.ReplyChat
+	var out []domain.ChatActivity
 	for rows.Next() {
-		var c domain.ReplyChat
-		if err := rows.Scan(&c.ConnectionID, &c.ChatID, &c.Count); err != nil {
+		var (
+			c  domain.ChatActivity
+			at int64
+		)
+		if err := rows.Scan(&c.ConnectionID, &c.ChatID, &c.LastID, &at); err != nil {
 			return nil, err
 		}
+		c.LastAt = fromUnix(at)
 		out = append(out, c)
 	}
 	return out, rows.Err()

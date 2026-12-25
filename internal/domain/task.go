@@ -110,8 +110,6 @@ type Task struct {
 	Priority         Priority
 	Category         Category
 	Deadline         *time.Time
-	DraftReply       string
-	ReplyStrategy    string
 	Confidence       float64
 	Status           TaskStatus
 	PrevStatus       TaskStatus // status to restore after snooze

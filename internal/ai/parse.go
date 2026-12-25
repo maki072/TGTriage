@@ -36,7 +36,6 @@ func ParseAnalysis(text string) (*domain.Analysis, error) {
 func normalize(a *domain.Analysis) {
 	a.Title = strings.TrimSpace(a.Title)
 	a.Description = strings.TrimSpace(a.Description)
-	a.DraftReply = strings.TrimSpace(a.DraftReply)
 	a.Deadline = strings.TrimSpace(a.Deadline)
 	a.Reasoning = strings.TrimSpace(a.Reasoning)
 	if math.IsNaN(a.Confidence) {
@@ -45,17 +44,11 @@ func normalize(a *domain.Analysis) {
 	a.Confidence = math.Max(0, math.Min(1, a.Confidence))
 	a.Priority = string(domain.ParsePriority(a.Priority))
 	a.Category = string(domain.ParseCategory(a.Category))
-	switch a.ReplyStrategy {
-	case "confirm", "clarify", "decline", "none":
-	default:
-		a.ReplyStrategy = "none"
-	}
 	if a.UpdateTaskID < 0 {
 		a.UpdateTaskID = 0
 	}
 	a.Title = truncateRunes(a.Title, 150)
 	if !a.IsTask {
-		a.DraftReply = ""
 		a.UpdateTaskID = 0
 	}
 }

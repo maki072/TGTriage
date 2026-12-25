@@ -367,8 +367,9 @@ function taskDetailHtml(t) {
     `<dl class="tr-kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` +
     (hu ? `<div class="tr-row">${userBadges(hu)}</div>` : '') + `</div>` +
     (t.description ? section('Суть', `<p class="tr-textblock">${esc(t.description)}</p>`) : '') +
+    (t.cases && t.cases.length ? section('Похожее раньше', t.cases.map(c => `<p class="tr-textblock">${esc(fmtDT(c.at))}${c.contact ? ' · ' + esc(c.contact) : ''} — ${esc(c.problem)}` +
+      `${c.cause ? '<br>Причина: ' + esc(c.cause) : ''}${c.solution ? '<br>Помогло: ' + esc(c.solution) : ''}</p>`).join('')) : '') +
     (t.source_text ? section('Исходный текст', `<div class="tr-quote">${esc(t.source_text)}</div>`) : '') +
-    (t.draft_reply && !t.reply_sent_at ? section(`Черновик ответа · ${esc(STRATEGY_LABEL[t.reply_strategy] || 'ответ')}`, `<p class="tr-textblock">${esc(t.draft_reply)}</p>`) : '') +
     (t.reply_sent_at ? section(`Ответ отправлен · ${esc(fmtDT(t.reply_sent_at))}`, `<p class="tr-textblock">${esc(t.reply_text)}</p>`) : '') +
     (t.provider ? `<div class="tr-cap" style="padding:0 4px">${esc(t.provider)} · ${esc(t.model)} · уверенность ${Math.round(t.confidence * 100)}%</div>` : '');
 }
@@ -382,7 +383,6 @@ function taskActionBar(t) {
   }
   let lead;
   if (t.forwarded) lead = btn('Закрыть', { v: 'primary', block: true, icon: 'check', act: 'close-open' });
-  else if (t.draft_reply) lead = `<div class="tr-split"><button type="button" class="tr-btn tr-split__main" data-act="draft" aria-label="${t.reply_sent_at ? 'Отправить черновик ещё раз' : 'Отправить черновик'}">Отправить</button><button type="button" class="tr-btn tr-split__more" data-act="reply-open" aria-label="Изменить черновик перед отправкой">${I('chevron-down', 18)}</button></div>`;
   else lead = btn('Ответить', { v: 'primary', block: true, icon: 'reply', act: 'reply-open' });
   return `<div class="tr-actionbar" role="toolbar"><div class="tr-actionbar__lead">${lead}</div>` +
     (t.forwarded ? '' : btn('Закрыть', { icon: 'check', act: 'close-open' })) + more + `</div>`;
@@ -406,12 +406,6 @@ async function setStatus(t, status, msg) {
 }
 
 ACT.reopen = () => setStatus(state.task, 'new', 'Возвращено в работу');
-ACT.draft = el => withBusy(el, async () => {
-  const t = state.task;
-  await api('POST', `/api/tasks/${t.id}/draft`);
-  reloadTask(t.id);
-  toast('Черновик отправлен');
-});
 
 ACT['status-menu'] = () => {
   const t = state.task;
@@ -441,7 +435,7 @@ ACT['more-menu'] = () => {
 ACT['reply-open'] = () => {
   const t = state.task;
   showSheet(t.helpdesk ? 'Ответ пользователю' : 'Ответ собеседнику',
-    `<div class="tr-field"><label class="tr-field__label" for="replyText">Текст ответа</label><textarea class="tr-input" id="replyText" style="min-height:140px" placeholder="Текст ответа…">${esc(t.draft_reply && !t.reply_sent_at ? t.draft_reply : '')}</textarea>` +
+    `<div class="tr-field"><label class="tr-field__label" for="replyText">Текст ответа</label><textarea class="tr-input" id="replyText" style="min-height:140px" placeholder="Текст ответа…"></textarea>` +
     `<div class="tr-field__hint">${t.helpdesk ? 'Уйдёт от имени бота' : 'Уйдёт от вашего имени'}</div></div>`,
     btn('Отправить', { v: 'primary', block: true, icon: 'send', id: 'replySend' }), root => {
       const ta = root.querySelector('#replyText'), b = root.querySelector('#replySend');

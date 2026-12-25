@@ -154,6 +154,13 @@ func TestTasksReminders(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET created_at = ? WHERE id = ?`, old.Unix(), personal.ID); err != nil {
 		t.Fatal(err)
 	}
+	if due, err := s.Tasks.DuePersonalNudge(ctx, cutoff); err != nil || len(due) != 0 {
+		t.Fatalf("a pending reminder replaces the nagging: %+v err=%v", due, err)
+	}
+	personal.RemindAt = nil
+	if err := s.Tasks.Update(ctx, personal); err != nil {
+		t.Fatal(err)
+	}
 	due, err = s.Tasks.DuePersonalNudge(ctx, cutoff)
 	if err != nil || len(due) != 1 || due[0].ID != personal.ID {
 		t.Fatalf("due personal nudge: %+v err=%v", due, err)

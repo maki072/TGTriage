@@ -23,6 +23,7 @@ type Store struct {
 	Connections *ConnectionRepo
 	Helpdesk    *HelpdeskRepo
 	Bots        *BotRepo
+	Cases       *CaseRepo
 }
 
 // Open opens (and creates if needed) the database, applies pragmas and migrations.
@@ -63,6 +64,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		Connections: &ConnectionRepo{db: db},
 		Helpdesk:    &HelpdeskRepo{db: db},
 		Bots:        &BotRepo{db: db},
+		Cases:       &CaseRepo{db: db},
 	}, nil
 }
 
@@ -316,6 +318,22 @@ var migrations = [][]string{
 	},
 	{
 		`ALTER TABLE hd_users ADD COLUMN off_hours_at INTEGER NOT NULL DEFAULT 0`,
+	},
+	{
+		// solved cases outlive the messages they were taken from
+		`CREATE TABLE cases (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			connection_id TEXT NOT NULL,
+			chat_id       INTEGER NOT NULL,
+			contact_name  TEXT NOT NULL DEFAULT '',
+			task_id       INTEGER NOT NULL DEFAULT 0,
+			problem       TEXT NOT NULL,
+			cause         TEXT NOT NULL DEFAULT '',
+			solution      TEXT NOT NULL DEFAULT '',
+			happened_at   INTEGER NOT NULL,
+			created_at    INTEGER NOT NULL
+		)`,
+		`CREATE INDEX idx_cases_task ON cases (task_id)`,
 	},
 }
 

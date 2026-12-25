@@ -18,13 +18,16 @@ type notice struct {
 	silent bool
 }
 
-type recNotifier struct{ created, updated chan notice }
+type recNotifier struct{ created, updated, resolved chan notice }
 
 func (n recNotifier) TaskCreated(ctx context.Context, t *domain.Task) {
 	n.created <- notice{t, IsSilent(ctx)}
 }
 func (n recNotifier) TaskUpdated(ctx context.Context, t *domain.Task) {
 	n.updated <- notice{t, IsSilent(ctx)}
+}
+func (n recNotifier) TaskResolved(ctx context.Context, t *domain.Task) {
+	n.resolved <- notice{t, IsSilent(ctx)}
 }
 func (recNotifier) AnalysisFailed(context.Context, *domain.AnalysisRecord, string) {}
 func (recNotifier) ForwardFailed(context.Context, *domain.AnalysisRecord)          {}
@@ -40,7 +43,7 @@ func newQuietTestService(t *testing.T, p *fakeProvider) (*TriageService, *sqlite
 	t.Cleanup(func() { _ = store.Close() })
 	settings := newTestSettings(t, newMemSettingsRepo(), map[string]string{"ANTHROPIC_API_KEY": "sk-test-claude-0001"})
 	if _, err := settings.Update(ctx, func(st *domain.Settings) {
-		st.DebounceSeconds, st.DebounceMaxWaitSeconds = 1, 1
+		st.DebounceSeconds, st.DebounceMaxWaitSeconds, st.FirstCardMinutes = 1, 1, 0
 		st.ThreadMinutes, st.QuietActiveMinutes = 120, 15
 		st.NoisePrefilter = false
 	}); err != nil {
@@ -48,8 +51,8 @@ func newQuietTestService(t *testing.T, p *fakeProvider) (*TriageService, *sqlite
 	}
 	registry := ai.NewRegistry()
 	registry.Register(p)
-	n := recNotifier{created: make(chan notice, 8), updated: make(chan notice, 8)}
-	s := NewTriageService(store.Messages, store.Tasks, store.Analyses,
+	n := recNotifier{created: make(chan notice, 8), updated: make(chan notice, 8), resolved: make(chan notice, 8)}
+	s := NewTriageService(store.Messages, store.Tasks, store.Analyses, store.Cases,
 		NewConnectionService(store.Connections, 1), settings, nil, registry, n, slog.New(slog.DiscardHandler))
 	if err := s.Start(ctx); err != nil {
 		t.Fatal(err)

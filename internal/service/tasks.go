@@ -30,6 +30,7 @@ type TaskService struct {
 	tasks     domain.TaskRepository
 	messages  domain.MessageRepository
 	analyses  domain.AnalysisRepository
+	cases     domain.CaseRepository
 	conns     *ConnectionService
 	settings  *SettingsService
 	sender    ReplySender
@@ -39,8 +40,8 @@ type TaskService struct {
 }
 
 func NewTaskService(tasks domain.TaskRepository, messages domain.MessageRepository, analyses domain.AnalysisRepository,
-	conns *ConnectionService, settings *SettingsService, sender ReplySender, log *slog.Logger) *TaskService {
-	return &TaskService{tasks: tasks, messages: messages, analyses: analyses, conns: conns, settings: settings,
+	cases domain.CaseRepository, conns *ConnectionService, settings *SettingsService, sender ReplySender, log *slog.Logger) *TaskService {
+	return &TaskService{tasks: tasks, messages: messages, analyses: analyses, cases: cases, conns: conns, settings: settings,
 		sender: sender, helpdesks: NewBotRegistry[HelpdeskReplier](nil), observers: NewBotRegistry[TaskObserver](nil),
 		log: log.With("component", "tasks")}
 }
@@ -226,8 +227,10 @@ func (s *TaskService) WakeReminders(ctx context.Context) ([]domain.Task, error) 
 		return nil, err
 	}
 	fired := make([]domain.Task, 0, len(due))
+	now := time.Now()
 	for _, t := range due {
 		t.RemindAt = nil
+		t.LastRemindedAt = &now // the periodic nudge starts counting from here
 		if err := s.tasks.Update(ctx, &t); err != nil {
 			s.log.Error("clear fired reminder", "task_id", t.ID, "err", err)
 			continue
@@ -337,18 +340,6 @@ func (s *TaskService) WakeSnoozed(ctx context.Context) ([]domain.Task, error) {
 		woken = append(woken, t)
 	}
 	return woken, nil
-}
-
-// SendDraft sends the LLM-generated draft into the source chat.
-func (s *TaskService) SendDraft(ctx context.Context, id int64) (*domain.Task, error) {
-	t, err := s.tasks.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(t.DraftReply) == "" {
-		return nil, domain.ErrEmptyReply
-	}
-	return s.SendReply(ctx, id, t.DraftReply)
 }
 
 // DoneMessage is the confirmation text offered when closing a task with a notice to the contact.

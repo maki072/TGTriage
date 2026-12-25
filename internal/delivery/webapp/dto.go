@@ -40,8 +40,6 @@ type Task struct {
 	Deadline       *string       `json:"deadline"`
 	Overdue        bool          `json:"overdue"`
 	SnoozeUntil    *string       `json:"snooze_until"`
-	DraftReply     string        `json:"draft_reply"`
-	ReplyStrategy  string        `json:"reply_strategy"`
 	ReplySentAt    *string       `json:"reply_sent_at"`
 	ReplyText      string        `json:"reply_text"`
 	Confidence     float64       `json:"confidence"`
@@ -53,6 +51,16 @@ type Task struct {
 	CreatedAt      string        `json:"created_at"`
 	UpdatedAt      string        `json:"updated_at"`
 	ClosedAt       *string       `json:"closed_at"`
+	Cases          []Case        `json:"cases,omitempty"` // similar problems solved before; single-task responses only
+}
+
+// Case is a problem solved earlier.
+type Case struct {
+	At       string `json:"at"`
+	Contact  string `json:"contact,omitempty"` // set when it was another chat
+	Problem  string `json:"problem"`
+	Cause    string `json:"cause,omitempty"`
+	Solution string `json:"solution,omitempty"`
 }
 
 func fmtTime(t time.Time, loc *time.Location) string { return t.In(loc).Format(time.RFC3339) }
@@ -78,29 +86,27 @@ func toTaskDTO(t domain.Task, loc *time.Location) Task {
 		ID: t.ID, ChatID: t.ChatID, Forwarded: !t.HasChat(), Helpdesk: t.IsHelpdesk(),
 		BotID:      domain.ParseHelpdeskBotID(t.ConnectionID),
 		SenderName: t.SenderName, SenderUsername: t.SenderUsername,
-		ProfileURL:    profileURL(t.SenderUsername, t.SenderID),
-		Title:         t.Title,
-		Description:   t.Description,
-		SourceText:    t.SourceText,
-		Priority:      string(t.Priority),
-		Category:      string(t.Category),
-		Status:        string(t.Status),
-		Deadline:      fmtTimePtr(t.Deadline, loc),
-		Overdue:       t.IsOverdue(now),
-		SnoozeUntil:   fmtTimePtr(t.SnoozeUntil, loc),
-		DraftReply:    t.DraftReply,
-		ReplyStrategy: t.ReplyStrategy,
-		ReplySentAt:   fmtTimePtr(t.ReplySentAt, loc),
-		ReplyText:     t.ReplyText,
-		Confidence:    t.Confidence,
-		Provider:      t.Provider,
-		Model:         t.Model,
-		Importance:    string(t.Importance),
-		RemindAt:      fmtTimePtr(t.RemindAt, loc),
-		MergedInto:    t.MergedInto,
-		CreatedAt:     fmtTime(t.CreatedAt, loc),
-		UpdatedAt:     fmtTime(t.UpdatedAt, loc),
-		ClosedAt:      fmtTimePtr(t.ClosedAt, loc),
+		ProfileURL:  profileURL(t.SenderUsername, t.SenderID),
+		Title:       t.Title,
+		Description: t.Description,
+		SourceText:  t.SourceText,
+		Priority:    string(t.Priority),
+		Category:    string(t.Category),
+		Status:      string(t.Status),
+		Deadline:    fmtTimePtr(t.Deadline, loc),
+		Overdue:     t.IsOverdue(now),
+		SnoozeUntil: fmtTimePtr(t.SnoozeUntil, loc),
+		ReplySentAt: fmtTimePtr(t.ReplySentAt, loc),
+		ReplyText:   t.ReplyText,
+		Confidence:  t.Confidence,
+		Provider:    t.Provider,
+		Model:       t.Model,
+		Importance:  string(t.Importance),
+		RemindAt:    fmtTimePtr(t.RemindAt, loc),
+		MergedInto:  t.MergedInto,
+		CreatedAt:   fmtTime(t.CreatedAt, loc),
+		UpdatedAt:   fmtTime(t.UpdatedAt, loc),
+		ClosedAt:    fmtTimePtr(t.ClosedAt, loc),
 	}
 }
 

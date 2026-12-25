@@ -12,9 +12,9 @@ import (
 func TestParseAnalysisFencedAndNormalized(t *testing.T) {
 	raw := "Вот результат:\n```json\n" + `{
 		"message_type": "bug", "analysis": "Сообщение о падении", "is_task": true, "confidence": 1.7,
-		"update_task_id": -3, "title": "", "description": "Упал логин в админку. Нужно починить.",
-		"priority": "URGENT", "category": "Bug", "deadline": "2026-09-15T18:00",
-		"reply_strategy": "maybe", "draft_reply": "Принял, посмотрю {скобки} \"кавычки\""
+		"update_task_id": -3, "title": "", "description": "Упал логин в админку. Нужно {починить} \"сегодня\".",
+		"priority": "URGENT", "category": "Bug", "deadline": "2026-09-15T18:00"
+
 	}` + "\n```"
 	a, err := ParseAnalysis(raw)
 	if err != nil {
@@ -32,26 +32,22 @@ func TestParseAnalysisFencedAndNormalized(t *testing.T) {
 	if a.Category != string(domain.CategoryBug) {
 		t.Errorf("category not normalized: %q", a.Category)
 	}
-	if a.ReplyStrategy != "none" {
-		t.Errorf("invalid strategy not normalized: %q", a.ReplyStrategy)
-	}
 	if a.Title != "Упал логин в админку" {
 		t.Errorf("title fallback from description failed: %q", a.Title)
 	}
-	if !strings.Contains(a.DraftReply, "{скобки}") {
-		t.Errorf("braces inside strings broke extraction: %q", a.DraftReply)
+	if !strings.Contains(a.Description, "{починить}") {
+		t.Errorf("braces inside strings broke extraction: %q", a.Description)
 	}
 }
 
-func TestParseAnalysisNoiseClearsDraft(t *testing.T) {
+func TestParseAnalysisNoiseClearsUpdate(t *testing.T) {
 	a, err := ParseAnalysis(`{"message_type":"gratitude","analysis":"спасибо","is_task":false,"confidence":0.1,
-		"update_task_id":5,"title":"","description":"","priority":"low","category":"other","deadline":"",
-		"reply_strategy":"none","draft_reply":"Пожалуйста!"}`)
+		"update_task_id":5,"title":"","description":"","priority":"low","category":"other","deadline":""}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.DraftReply != "" || a.UpdateTaskID != 0 {
-		t.Errorf("noise must not carry draft/update: %+v", a)
+	if a.UpdateTaskID != 0 {
+		t.Errorf("noise must not carry an update: %+v", a)
 	}
 }
 
@@ -111,7 +107,7 @@ func TestSchemaAndPrompt(t *testing.T) {
 		New:     []domain.Message{{Text: "глянь баг", SentAt: now}},
 	}
 	sys := SystemPrompt(in)
-	if strings.Contains(sys, "{{") || !strings.Contains(sys, "ВЫСОКАЯ") || !strings.Contains(sys, "draft_reply") {
+	if strings.Contains(sys, "{{") || !strings.Contains(sys, "ВЫСОКАЯ") {
 		t.Error("system prompt placeholders not rendered")
 	}
 	// The JSON schema is enforced structurally (output_config.format / responseJsonSchema /

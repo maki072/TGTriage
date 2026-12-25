@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,8 @@ type Notifier interface {
 	TaskUpdated(ctx context.Context, t *domain.Task)
 	AnalysisFailed(ctx context.Context, rec *domain.AnalysisRecord, contactName string)
 	ForwardFailed(ctx context.Context, rec *domain.AnalysisRecord)
+	// TaskResolved reports a task closed because the conversation shows it is done.
+	TaskResolved(ctx context.Context, t *domain.Task)
 }
 
 // TriageService aggregates incoming messages (debounce), analyzes them with the LLM chain
@@ -27,6 +30,7 @@ type TriageService struct {
 	messages  domain.MessageRepository
 	tasks     domain.TaskRepository
 	analyses  domain.AnalysisRepository
+	cases     domain.CaseRepository
 	conns     *ConnectionService
 	settings  *SettingsService
 	bots      *BotService // additional bots, for their Sensitivity/AIChain/Helpdesk overrides; nil-safe
@@ -36,6 +40,7 @@ type TriageService struct {
 
 	mu        sync.Mutex
 	buffers   map[chatKey]*buffer
+	convs     map[chatKey]*conversation // live conversations of personal chats
 	chatLocks map[chatKey]*sync.Mutex
 	gen       uint64
 	fwd       []domain.Message // forwarded messages waiting for forwardDebounce
@@ -60,18 +65,20 @@ type buffer struct {
 }
 
 type batch struct {
-	key chatKey
-	ids []int64
+	key  chatKey
+	ids  []int64
+	conv *span // set for a finished conversation of a personal chat
 }
 
 func NewTriageService(messages domain.MessageRepository, tasks domain.TaskRepository, analyses domain.AnalysisRepository,
-	conns *ConnectionService, settings *SettingsService, bots *BotService, registry *ai.Registry, notifier Notifier,
+	cases domain.CaseRepository, conns *ConnectionService, settings *SettingsService, bots *BotService, registry *ai.Registry, notifier Notifier,
 	log *slog.Logger) *TriageService {
 	return &TriageService{
-		messages: messages, tasks: tasks, analyses: analyses, conns: conns,
+		messages: messages, tasks: tasks, analyses: analyses, cases: cases, conns: conns,
 		settings: settings, bots: bots, registry: registry, notifiers: NewBotRegistry(notifier),
 		log:       log.With("component", "triage"),
 		buffers:   map[chatKey]*buffer{},
+		convs:     map[chatKey]*conversation{},
 		chatLocks: map[chatKey]*sync.Mutex{},
 		queue:     make(chan batch, 256),
 		baseCtx:   context.Background(),
@@ -93,7 +100,7 @@ func (s *TriageService) callTimeout() time.Duration {
 // Start launches workers and re-queues messages that were not analyzed before a restart.
 func (s *TriageService) Start(ctx context.Context) error {
 	s.baseCtx = ctx
-	go s.styleLoop(ctx)
+	go s.caseLoop(ctx)
 	for range max(1, s.settings.Get().AnalysisWorkers) {
 		s.wg.Add(1)
 		go s.worker(ctx)
@@ -116,7 +123,7 @@ func (s *TriageService) Start(ctx context.Context) error {
 	}
 	go func() {
 		for _, k := range order {
-			s.enqueue(batch{key: k, ids: groups[k]})
+			s.enqueue(s.whole(k, groups[k]))
 		}
 	}()
 	return nil
@@ -137,7 +144,8 @@ func (s *TriageService) Wait(timeout time.Duration) bool {
 	}
 }
 
-// OnIncoming stores a message from a contact and (re)starts the debounce window of its chat.
+// OnIncoming stores a message from a contact. A support desk chat is analyzed after a short debounce, a
+// personal one when the conversation ends (see conversation).
 // The triage pause covers personal Business chats; the helpdesk has its own switch.
 func (s *TriageService) OnIncoming(ctx context.Context, m *domain.Message) error {
 	st := s.settings.Get()
@@ -154,17 +162,37 @@ func (s *TriageService) OnIncoming(ctx context.Context, m *domain.Message) error
 	if !inserted || paused {
 		return nil
 	}
+	if !domain.IsHelpdeskConnection(m.ConnectionID) {
+		s.converse(chatKey{m.ConnectionID, m.ChatID}, m, st)
+		return nil
+	}
 	s.add(chatKey{m.ConnectionID, m.ChatID}, m.ID, time.Duration(st.DebounceSeconds)*time.Second,
 		time.Duration(st.DebounceMaxWaitSeconds)*time.Second)
 	return nil
 }
 
-// OnOutgoing stores a message written by the owner (context for future analyses).
+// OnOutgoing stores a message written by the owner; it is part of the conversation being tracked.
 func (s *TriageService) OnOutgoing(ctx context.Context, m *domain.Message) error {
 	m.Outgoing = true
 	m.Analyzed = true
-	_, err := s.messages.Save(ctx, m)
-	return err
+	inserted, err := s.messages.Save(ctx, m)
+	if err != nil || !inserted || domain.IsHelpdeskConnection(m.ConnectionID) {
+		return err
+	}
+	key := chatKey{m.ConnectionID, m.ChatID}
+	if st := s.settings.Get(); !st.TriagePaused && s.continues(ctx, key) {
+		s.converse(key, m, st)
+	}
+	return nil
+}
+
+// whole makes the batch that analyzes stored messages again: a personal chat as one conversation.
+func (s *TriageService) whole(key chatKey, ids []int64) batch {
+	b := batch{key: key, ids: ids}
+	if !domain.IsHelpdeskConnection(key.connID) {
+		b.conv = &span{from: slices.Min(ids)}
+	}
+	return b
 }
 
 // OnEdited updates the stored text; a still-buffered message is analyzed with the new text.
@@ -189,7 +217,7 @@ func (s *TriageService) Retry(ctx context.Context, analysisID int64) error {
 	if len(rec.MessageRowIDs) == 0 {
 		return domain.ErrNotFound
 	}
-	go s.enqueue(batch{key: chatKey{rec.ConnectionID, rec.ChatID}, ids: rec.MessageRowIDs})
+	go s.enqueue(s.whole(chatKey{rec.ConnectionID, rec.ChatID}, rec.MessageRowIDs))
 	return nil
 }
 
@@ -266,7 +294,12 @@ func (s *TriageService) process(b batch) {
 	lock.Lock()
 	defer lock.Unlock()
 	log := s.log.With("chat_id", b.key.chatID, "batch", len(b.ids))
-	s.runDetached(log, func(ctx context.Context) error { return s.analyze(ctx, b, log) })
+	s.runDetached(log, func(ctx context.Context) error {
+		if b.conv != nil {
+			return s.analyzeConversation(ctx, b)
+		}
+		return s.analyze(ctx, b, log)
+	})
 }
 
 // runBudget bounds one analysis by the retry budget of the whole AI chain.
@@ -312,6 +345,9 @@ func (s *TriageService) analyze(ctx context.Context, b batch, log *slog.Logger) 
 		return s.recordHeuristicNoise(ctx, b, live)
 	}
 	helpdesk := domain.IsHelpdeskConnection(b.key.connID)
+	if !helpdesk && isMediaOnly(live) {
+		return s.mediaOnly(ctx, b, live)
+	}
 	var helpdeskConnID string
 	if helpdesk {
 		s.applyBotOverrides(b.key.connID, &st)
@@ -357,13 +393,6 @@ func (s *TriageService) analyze(ctx context.Context, b batch, log *slog.Logger) 
 		New:             live,
 		OpenTasks:       openTasks,
 		Helpdesk:        helpdesk,
-	}
-	if !helpdesk {
-		before := live[0].ID
-		if len(history) > 0 {
-			before = history[0].ID
-		}
-		in.Style = s.styleFor(ctx, st, b.key.connID, b.key.chatID, before)
 	}
 	req := ai.Request{System: ai.SystemPrompt(in), User: ai.UserPrompt(in), Schema: ai.AnalysisSchema()}
 
@@ -479,8 +508,6 @@ func (s *TriageService) analyze(ctx context.Context, b batch, log *slog.Logger) 
 		Priority:         domain.ParsePriority(analysis.Priority),
 		Category:         domain.ParseCategory(analysis.Category),
 		Deadline:         ai.ParseDeadline(analysis.Deadline, loc),
-		DraftReply:       analysis.DraftReply,
-		ReplyStrategy:    analysis.ReplyStrategy,
 		Confidence:       analysis.Confidence,
 		Status:           domain.StatusNew,
 		AnalysisID:       rec.ID,
@@ -575,7 +602,7 @@ func (s *TriageService) CreateHelpdeskTicket(ctx context.Context, u *domain.Help
 			}
 			t.Description, t.Priority, t.Category = a.Description, domain.ParsePriority(a.Priority), domain.ParseCategory(a.Category)
 			t.Deadline = ai.ParseDeadline(a.Deadline, loc)
-			t.DraftReply, t.ReplyStrategy, t.Confidence = a.DraftReply, a.ReplyStrategy, a.Confidence
+			t.Confidence = a.Confidence
 			t.Provider, t.Model = rec.Provider, rec.Model
 		}
 		if err := s.analyses.Create(ctx, rec); err != nil {
@@ -751,10 +778,6 @@ func (s *TriageService) merge(t *domain.Task, a *domain.Analysis, live []domain.
 	}
 	if d := ai.ParseDeadline(a.Deadline, loc); d != nil {
 		t.Deadline = d
-	}
-	if a.DraftReply != "" {
-		t.DraftReply = a.DraftReply
-		t.ReplyStrategy = a.ReplyStrategy
 	}
 	t.SourceText = strings.TrimSpace(t.SourceText + "\n" + batchText(live))
 	t.SourceMessageIDs = append(t.SourceMessageIDs, telegramIDs(live)...)

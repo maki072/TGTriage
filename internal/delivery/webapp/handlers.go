@@ -185,6 +185,15 @@ func (s *Server) handleTaskList(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) taskResponse(ctx context.Context, t *domain.Task) Task {
 	dto := toTaskDTO(*t, s.loc())
+	if t.Status.IsOpen() {
+		for _, c := range s.tasks.SimilarCases(ctx, t) {
+			past := Case{At: fmtTime(c.HappenedAt, s.loc()), Problem: c.Problem, Cause: c.Cause, Solution: c.Solution}
+			if c.ChatID != t.ChatID {
+				past.Contact = c.ContactName
+			}
+			dto.Cases = append(dto.Cases, past)
+		}
+	}
 	if !principalFromCtx(ctx).isOwner() {
 		dto = dto.forOperator()
 	}
@@ -367,19 +376,6 @@ func (s *Server) handleTaskMerge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.taskResponse(r.Context(), res))
-}
-
-func (s *Server) handleTaskDraft(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.loadTask(w, r)
-	if !ok {
-		return
-	}
-	t, err := s.tasks.SendDraft(r.Context(), t.ID)
-	if err != nil {
-		handleErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, s.taskResponse(r.Context(), t))
 }
 
 func (s *Server) handleTaskReply(w http.ResponseWriter, r *http.Request) {

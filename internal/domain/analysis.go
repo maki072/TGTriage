@@ -4,18 +4,16 @@ import "time"
 
 // Analysis is the strict structured result returned by an LLM.
 type Analysis struct {
-	MessageType   string  `json:"message_type"`
-	Reasoning     string  `json:"analysis"`
-	IsTask        bool    `json:"is_task"`
-	Confidence    float64 `json:"confidence"`
-	UpdateTaskID  int64   `json:"update_task_id"`
-	Title         string  `json:"title"`
-	Description   string  `json:"description"`
-	Priority      string  `json:"priority"`
-	Category      string  `json:"category"`
-	Deadline      string  `json:"deadline"`
-	ReplyStrategy string  `json:"reply_strategy"`
-	DraftReply    string  `json:"draft_reply"`
+	MessageType  string  `json:"message_type"`
+	Reasoning    string  `json:"analysis"`
+	IsTask       bool    `json:"is_task"`
+	Confidence   float64 `json:"confidence"`
+	UpdateTaskID int64   `json:"update_task_id"`
+	Title        string  `json:"title"`
+	Description  string  `json:"description"`
+	Priority     string  `json:"priority"`
+	Category     string  `json:"category"`
+	Deadline     string  `json:"deadline"`
 }
 
 // AnalysisStatus of a stored LLM call.

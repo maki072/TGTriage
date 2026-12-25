@@ -18,7 +18,7 @@ type TaskRepo struct{ db *sql.DB }
 var _ domain.TaskRepository = (*TaskRepo)(nil)
 
 const taskColumns = `id, connection_id, chat_id, sender_id, sender_name, sender_username, source_message_ids, source_text,
-	title, description, priority, category, deadline, draft_reply, reply_strategy, confidence, status, prev_status,
+	title, description, priority, category, deadline, confidence, status, prev_status,
 	snooze_until, analysis_id, provider, model, reply_sent_at, reply_text, importance, remind_at, last_reminded_at,
 	merged_into, created_at, updated_at, closed_at`
 
@@ -31,7 +31,7 @@ func scanTask(sc interface{ Scan(...any) error }) (domain.Task, error) {
 		closed, remindAt, lastReminded            int64
 	)
 	err := sc.Scan(&t.ID, &t.ConnectionID, &t.ChatID, &t.SenderID, &t.SenderName, &t.SenderUsername, &srcIDs, &t.SourceText,
-		&t.Title, &t.Description, &priority, &category, &deadline, &t.DraftReply, &t.ReplyStrategy, &t.Confidence, &status, &prev,
+		&t.Title, &t.Description, &priority, &category, &deadline, &t.Confidence, &status, &prev,
 		&snooze, &t.AnalysisID, &t.Provider, &t.Model, &replySent, &t.ReplyText, &importance, &remindAt, &lastReminded,
 		&t.MergedInto, &created, &upd, &closed)
 	if err != nil {
@@ -65,14 +65,14 @@ func (r *TaskRepo) Create(ctx context.Context, t *domain.Task) error {
 	src, _ := json.Marshal(t.SourceMessageIDs)
 	res, err := r.db.ExecContext(ctx, `INSERT INTO tasks
 		(connection_id, chat_id, sender_id, sender_name, sender_username, source_message_ids, source_text,
-		 title, description, priority, priority_rank, category, deadline, draft_reply, reply_strategy, confidence,
+		 title, description, priority, priority_rank, category, deadline, confidence,
 		 status, prev_status, snooze_until, analysis_id, provider, model, reply_sent_at, reply_text,
 		 importance, remind_at, last_reminded_at, merged_into,
 		 created_at, updated_at, closed_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ConnectionID, t.ChatID, t.SenderID, t.SenderName, t.SenderUsername, string(src), t.SourceText,
 		t.Title, t.Description, string(t.Priority), t.Priority.Rank(), string(t.Category), ptrToUnix(t.Deadline),
-		t.DraftReply, t.ReplyStrategy, t.Confidence, string(t.Status), string(t.PrevStatus), ptrToUnix(t.SnoozeUntil),
+		t.Confidence, string(t.Status), string(t.PrevStatus), ptrToUnix(t.SnoozeUntil),
 		t.AnalysisID, t.Provider, t.Model, ptrToUnix(t.ReplySentAt), t.ReplyText,
 		string(t.Importance), ptrToUnix(t.RemindAt), ptrToUnix(t.LastRemindedAt), t.MergedInto,
 		toUnix(t.CreatedAt), toUnix(t.UpdatedAt), ptrToUnix(t.ClosedAt))
@@ -92,12 +92,12 @@ func (r *TaskRepo) Update(ctx context.Context, t *domain.Task) error {
 	src, _ := json.Marshal(t.SourceMessageIDs)
 	res, err := r.db.ExecContext(ctx, `UPDATE tasks SET
 		sender_name = ?, sender_username = ?, source_message_ids = ?, source_text = ?, title = ?, description = ?,
-		priority = ?, priority_rank = ?, category = ?, deadline = ?, draft_reply = ?, reply_strategy = ?, confidence = ?,
+		priority = ?, priority_rank = ?, category = ?, deadline = ?, confidence = ?,
 		status = ?, prev_status = ?, snooze_until = ?, reply_sent_at = ?, reply_text = ?,
 		importance = ?, remind_at = ?, last_reminded_at = ?, merged_into = ?, updated_at = ?, closed_at = ?
 		WHERE id = ?`,
 		t.SenderName, t.SenderUsername, string(src), t.SourceText, t.Title, t.Description,
-		string(t.Priority), t.Priority.Rank(), string(t.Category), ptrToUnix(t.Deadline), t.DraftReply, t.ReplyStrategy, t.Confidence,
+		string(t.Priority), t.Priority.Rank(), string(t.Category), ptrToUnix(t.Deadline), t.Confidence,
 		string(t.Status), string(t.PrevStatus), ptrToUnix(t.SnoozeUntil), ptrToUnix(t.ReplySentAt), t.ReplyText,
 		string(t.Importance), ptrToUnix(t.RemindAt), ptrToUnix(t.LastRemindedAt), t.MergedInto,
 		toUnix(t.UpdatedAt), ptrToUnix(t.ClosedAt), t.ID)
@@ -238,7 +238,7 @@ func (r *TaskRepo) DueRemind(ctx context.Context, now time.Time) ([]domain.Task,
 
 func (r *TaskRepo) DuePersonalNudge(ctx context.Context, cutoff time.Time) ([]domain.Task, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT `+taskColumns+` FROM tasks
-		WHERE status IN (?, ?) AND NOT `+helpdeskConnCond+` AND chat_id <> 0 AND merged_into = 0
+		WHERE status IN (?, ?) AND NOT `+helpdeskConnCond+` AND chat_id <> 0 AND merged_into = 0 AND remind_at = 0
 			AND (CASE WHEN last_reminded_at > 0 THEN last_reminded_at ELSE created_at END) <= ?
 		ORDER BY created_at`,
 		string(domain.StatusNew), string(domain.StatusInProgress), domain.HelpdeskConnectionID, cutoff.Unix())

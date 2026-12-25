@@ -112,7 +112,6 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("POST /api/tasks/{id}/status", s.handleTaskStatus)
 	api.HandleFunc("POST /api/tasks/{id}/close", s.handleTaskClose)
 	api.HandleFunc("POST /api/tasks/{id}/snooze", s.handleTaskSnooze)
-	api.HandleFunc("POST /api/tasks/{id}/draft", s.handleTaskDraft)
 	api.HandleFunc("POST /api/tasks/{id}/reply", s.handleTaskReply)
 	api.HandleFunc("POST /api/tasks/{id}/edit", s.handleTaskEdit)
 	api.Handle("POST /api/tasks/{id}/remind", s.ownerOnly(s.handleTaskRemind))

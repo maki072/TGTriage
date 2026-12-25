@@ -61,6 +61,10 @@ var (
 	reCardLike = regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`)
 	reLongTok  = regexp.MustCompile(`[A-Za-z0-9_+=]{32,}`)                     // no "/" and "-": URL paths and slugs are not secrets
 	reProdKey  = regexp.MustCompile(`\b[A-Z0-9]{4,6}(?:-[A-Z0-9]{4,6}){3,}\b`) // license / product keys
+
+	reBareCode = regexp.MustCompile(`^[A-Za-z0-9!@#$%^&*_+=?]{5,64}$`) // no "." and "-": host names, versions, files
+	reBareID   = regexp.MustCompile(`^\d(?:[ -]?\d){7,9}$`)
+	reQuoted   = regexp.MustCompile(`«[^«»\n]{5,64}»`)
 )
 
 // loginStop are ordinary words that may follow "логин" without being a login.
@@ -124,18 +128,32 @@ func Redact(s string) string {
 }
 
 // RedactMessage is Redact for one chat message. On top of the patterns it catches the typical way a
-// password is sent in a chat — alone, as the whole message ("Qwerty123!").
+// password or a remote-access id is sent in a chat — alone on its line ("Qwerty123!", "422 835 965"), also when
+// such a message is quoted in a reply («…»).
 func RedactMessage(s string) string {
-	if t := strings.TrimSpace(s); looksLikeBareSecret(t) {
-		return Mask
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if looksLikeBareSecret(strings.TrimSpace(l)) {
+			lines[i] = Mask
+		}
 	}
+	s = reQuoted.ReplaceAllStringFunc(strings.Join(lines, "\n"), func(m string) string {
+		if looksLikeBareSecret(strings.Trim(m, "«»")) {
+			return "«" + Mask + "»"
+		}
+		return m
+	})
 	return Redact(s)
 }
 
-// looksLikeBareSecret: a single word of 8-64 characters with a digit and at least three of the four
-// classes (lower, upper, digit, symbol) — a password, not a word, a path or a link. Trailing punctuation
-// is ignored, so "Спасибо!" is not a password.
+// looksLikeBareSecret: a single word that can only be a credential: 8-64 characters with a digit and at least
+// three of the four classes (lower, upper, digit, symbol); a shorter or simpler ASCII mix of letters and digits
+// (one-time codes of RuDesktop, AnyDesk); or a bare 8-10 digit remote-access id. Words, paths, links and file
+// names are not. Trailing punctuation is ignored, so "Спасибо!" is not a password.
 func looksLikeBareSecret(t string) bool {
+	if reBareCode.MatchString(t) && hasLetter(t) && hasDigit(t) || reBareID.MatchString(t) {
+		return true
+	}
 	t = strings.TrimRight(t, ".,;:!?)(")
 	n := len([]rune(t))
 	if n < 8 || n > 64 || strings.ContainsAny(t, " \t\r\n/\\") {

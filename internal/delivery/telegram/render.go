@@ -280,13 +280,11 @@ func (b *Bot) taskCardText(t *domain.Task, header string, links bool) string {
 	fmt.Fprintf(&sb, "Получено: %s\n", b.fmtTime(t.CreatedAt))
 
 	if t.Description != "" {
-		fmt.Fprintf(&sb, "\n<b>Суть</b>\n%s\n", esc(trunc(t.Description, 1200)))
+		fmt.Fprintf(&sb, "\n<b>Суть</b>\n%s\n", esc(trunc(t.Description, 1000)))
 	}
+	sb.WriteString(b.casesBlock(t))
 	if t.SourceText != "" {
-		fmt.Fprintf(&sb, "\n<b>Исходный текст</b>\n<blockquote expandable>%s</blockquote>\n", esc(trunc(t.SourceText, 1500)))
-	}
-	if t.DraftReply != "" && t.ReplySentAt == nil {
-		fmt.Fprintf(&sb, "\n<b>Черновик ответа</b> · %s\n<i>%s</i>\n", strategyLabel(t.ReplyStrategy), esc(trunc(t.DraftReply, 800)))
+		fmt.Fprintf(&sb, "\n<b>Исходный текст</b>\n<blockquote expandable>%s</blockquote>\n", esc(trunc(t.SourceText, 1200)))
 	}
 	if t.ReplySentAt != nil {
 		fmt.Fprintf(&sb, "\n<b>Ответ отправлен</b> · %s\n<i>%s</i>\n", b.fmtShort(*t.ReplySentAt), esc(trunc(t.ReplyText, 600)))
@@ -305,15 +303,7 @@ func (b *Bot) taskKeyboard(t *domain.Task) *telegram.InlineKeyboardMarkup {
 	var rows [][]button
 	if t.Status.IsOpen() {
 		if t.HasChat() {
-			if t.DraftReply != "" {
-				label := "Отправить черновик"
-				if t.ReplySentAt != nil {
-					label = "Отправить черновик ещё раз"
-				}
-				rows = append(rows, row(cb(label, data("draft")), cb("Свой ответ", data("reply"))))
-			} else {
-				rows = append(rows, row(cb("Ответить", data("reply"))))
-			}
+			rows = append(rows, row(cb("Ответить", data("reply"))))
 		}
 		rows = append(rows, row(cb("Закрыть", data("done")), cb("Ещё", data("more"))))
 	} else {

@@ -3,6 +3,7 @@ package tgbot
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"tgtriage/internal/domain"
 	"tgtriage/internal/service"
@@ -122,4 +123,43 @@ func (b *Bot) Digest(ctx context.Context, d *service.Digest) {
 	if err := b.sendText(ctx, text, markup); err != nil {
 		b.log.Error("send digest", "err", err)
 	}
+}
+
+// TaskResolved implements service.Notifier: the conversation shows that a personal task is done.
+func (b *Bot) TaskResolved(ctx context.Context, t *domain.Task) {
+	text := fmt.Sprintf("<b>Задача #%d закрыта</b> — судя по переписке, вопрос решён\n%s\n<i>%s</i>",
+		t.ID, esc(trunc(t.Title, 120)), esc(trunc(t.SenderName, 40)))
+	markup := kb(row(cb("Вернуть в работу", fmt.Sprintf("ta:reopen:%d", t.ID)), cb("Открыть", fmt.Sprintf("tv:%d", t.ID))))
+	if err := b.sendText(ctx, text, markup); err != nil {
+		b.log.Warn("notify task resolved", "task_id", t.ID, "err", err)
+	}
+}
+
+// casesBlock tells how similar problems were solved before; empty for closed tasks and when there is
+// nothing to tell.
+func (b *Bot) casesBlock(t *domain.Task) string {
+	if !t.Status.IsOpen() {
+		return ""
+	}
+	cases := b.tasks.SimilarCases(context.Background(), t)
+	if len(cases) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("\n<b>Похожее раньше</b>\n")
+	for _, c := range cases {
+		fmt.Fprintf(&sb, "• %s", c.HappenedAt.In(b.settings.Location()).Format("02.01"))
+		if c.ChatID != t.ChatID && c.ContactName != "" {
+			fmt.Fprintf(&sb, " · %s", esc(trunc(c.ContactName, 30)))
+		}
+		fmt.Fprintf(&sb, " — %s", esc(trunc(c.Problem, 80)))
+		if c.Cause != "" {
+			fmt.Fprintf(&sb, "\n  Причина: %s", esc(trunc(c.Cause, 100)))
+		}
+		if c.Solution != "" {
+			fmt.Fprintf(&sb, "\n  Помогло: %s", esc(trunc(c.Solution, 120)))
+		}
+		sb.WriteString("\n")
+	}
+	return sb.String()
 }
